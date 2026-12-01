@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-import { useLocation } from 'react-router-dom';
+import { createContext, useContext, useEffect, type ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { localeFromUrl, localizedPath } from '@/lib/seo';
 import ko from './locales/ko.json';
 import en from './locales/en.json';
 import zhcn from './locales/zh-cn.json';
@@ -7,121 +8,43 @@ import zhtw from './locales/zh-tw.json';
 import ja from './locales/ja.json';
 
 export type Locale = 'ko' | 'en' | 'zh-cn' | 'zh-tw' | 'ja';
-
 export type Translations = Record<string, string>;
 
 const translationsMap: Record<Locale, Translations> = {
-  'ko': ko as any,
-  'en': en as any,
-  'zh-cn': zhcn as any,
-  'zh-tw': zhtw as any,
-  'ja': ja as any
-};
-
-// Valid locale checker
-const isValidLocale = (locale: string | null): locale is Locale => {
-  return locale !== null && ['ko','en','zh-cn','zh-tw','ja'].includes(locale);
-};
-
-// URL parameter utilities
-const getLanguageFromURL = (): Locale | null => {
-  if (typeof window === 'undefined') return null;
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const lang = params.get('lang');
-    return isValidLocale(lang) ? lang : null;
-  } catch (e) {
-    return null;
-  }
-};
-
-const updateURLWithLanguage = (locale: Locale) => {
-  if (typeof window === 'undefined') return;
-  try {
-    const url = new URL(window.location.href);
-    url.searchParams.set('lang', locale);
-    window.history.replaceState(window.history.state, '', url.toString());
-  } catch (e) {
-    // Fallback for environments where URL constructor is not available
-  }
+  ko, en, 'zh-cn': zhcn, 'zh-tw': zhtw, ja,
 };
 
 interface I18nContextValue {
   locale: Locale;
-  setLocale: (l: Locale) => void;
-  t: (key: string, params?: Record<string, any> | string) => string;
+  setLocale: (locale: Locale) => void;
+  t: (key: string, params?: Record<string, unknown> | string) => string;
 }
 
 const I18nContext = createContext<I18nContextValue | undefined>(undefined);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
   const location = useLocation();
-  const [locale, setLocaleState] = useState<Locale>(() => {
-    // Priority: URL parameter > localStorage > default
-    
-    // 1. Check URL parameter first
-    const urlLang = getLanguageFromURL();
-    if (urlLang) return urlLang;
-    
-    // 2. Check localStorage
-    try {
-      const saved = localStorage.getItem('locale');
-      if (isValidLocale(saved)) return saved;
-    } catch (e) {}
-    
-    // 3. Default fallback
-    return 'ko';
-  });
+  const navigate = useNavigate();
+  const locale = localeFromUrl(`${location.pathname}${location.search}`);
 
   useEffect(() => {
-    const lang = new URLSearchParams(location.search).get('lang');
-    if (isValidLocale(lang)) setLocaleState(lang);
-  }, [location.pathname, location.search]);
+    // Read the live URL because calculator inputs also update history without navigation.
+    const current = window.location.pathname + window.location.search + window.location.hash;
+    const target = localizedPath(current, locale);
+    if (current !== target) navigate(target, { replace: true });
+    try { localStorage.setItem('locale', locale); } catch {}
+    document.documentElement.lang = locale;
+    document.querySelector('meta[http-equiv="content-language"]')?.setAttribute('content', locale);
+  }, [locale, location.pathname, location.search, navigate]);
 
-  useEffect(() => {
-    // Save to localStorage
-    try { localStorage.setItem('locale', locale); } catch (e) {}
-    
-    // Update URL parameter
-    updateURLWithLanguage(locale);
-    
-    // Update document language for accessibility and SEO
-    try {
-      if (typeof document !== 'undefined') {
-        document.documentElement.lang = locale;
-        const meta = document.querySelector('meta[http-equiv="content-language"]');
-        if (meta) {
-          meta.setAttribute('content', locale);
-        }
-      }
-    } catch (e) {}
-  }, [locale]);
-
-  // Listen for URL changes (browser back/forward)
-  useEffect(() => {
-    const handlePopState = () => {
-      const urlLang = getLanguageFromURL();
-      if (urlLang && urlLang !== locale) {
-        setLocaleState(urlLang);
-      }
-    };
-
-    if (typeof window !== 'undefined') {
-      window.addEventListener('popstate', handlePopState);
-      return () => window.removeEventListener('popstate', handlePopState);
-    }
-  }, [locale]);
-
-  const setLocale = (l: Locale) => {
-    setLocaleState(l);
+  const setLocale = (language: Locale) => {
+    navigate(localizedPath(window.location.href, language), { replace: true });
   };
 
-  const t = (key: string, params?: Record<string, any> | string) => {
-    const dict = translationsMap[locale] || translationsMap['ko'];
-    const raw = (dict as any)[key] ?? (params && typeof params === 'string' ? params : key);
+  const t = (key: string, params?: Record<string, unknown> | string) => {
+    const raw = translationsMap[locale][key] ?? (typeof params === 'string' ? params : key);
     if (!params || typeof params === 'string') return raw;
-    // Simple interpolation {key}
-    return raw.replace(/\{(.*?)\}/g, (_, k) => String((params as any)[k.trim()] ?? ''));
+    return raw.replace(/\{(.*?)\}/g, (_, name: string) => String(params[name.trim()] ?? ''));
   };
 
   return (
@@ -132,12 +55,11 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 }
 
 export function useI18n() {
-  const ctx = useContext(I18nContext);
-  if (!ctx) throw new Error('useI18n must be used within I18nProvider');
-  return ctx;
+  const context = useContext(I18nContext);
+  if (!context) throw new Error('useI18n must be used within I18nProvider');
+  return context;
 }
 
 export function useT() {
-  const { t } = useI18n();
-  return t;
+  return useI18n().t;
 }

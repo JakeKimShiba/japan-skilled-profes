@@ -278,7 +278,8 @@ test('Clipboard sharing preserves locale, birth date and score through refresh',
   await page.getByRole('button', { name: dictionaries.en['result.shareResult'], exact: true }).click();
   const copied = await page.evaluate(() => window.__copiedUrl);
   const shared = new URL(copied);
-  expect(shared.searchParams.get('lang')).toBe('en');
+  expect(shared.pathname).toBe('/en/');
+  expect(shared.searchParams.has('lang')).toBe(false);
   expect(shared.searchParams.get('bd')).toBe('1997-01-01');
   await page.goto(copied, { waitUntil: 'networkidle' });
   await page.reload({ waitUntil: 'networkidle' });
@@ -337,7 +338,7 @@ for (const route of guideRoutes) {
     await page.reload({ waitUntil: 'networkidle' });
     await expect(page.getByRole('heading', { name: '404', exact: true })).toHaveCount(0);
     const canonical = await page.locator('link[rel="canonical"]').getAttribute('href');
-    expect(decodeURI(canonical)).toBe(`https://kodocalc.com/${decodeURIComponent(route)}`);
+    expect(decodeURI(canonical)).toBe(`https://kodocalc.com/${decodeURIComponent(route)}/`);
   });
 }
 

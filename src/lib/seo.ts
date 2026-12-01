@@ -2,7 +2,7 @@ import type { Locale } from '../i18n';
 import type { Guide } from '../content/guides/types';
 
 export const SITE_ORIGIN = 'https://kodocalc.com';
-export const SITE_UPDATED = '2026-11-17';
+export const SITE_UPDATED = '2026-12-01';
 export const SITE_LOCALES: Locale[] = ['ko', 'en', 'ja', 'zh-cn', 'zh-tw'];
 export const GUIDE_LOCALES: Locale[] = ['ko', 'en', 'ja'];
 export const LANGUAGE_NAMES: Record<Locale, string> = {
@@ -10,7 +10,18 @@ export const LANGUAGE_NAMES: Record<Locale, string> = {
 };
 
 export function pagePath(input: string): string {
-  return new URL(input, SITE_ORIGIN).pathname.replace(/\/+$/, '') || '/';
+  const pathname = new URL(input, SITE_ORIGIN).pathname;
+  const prefix = pathname.split('/')[1];
+  const path = SITE_LOCALES.includes(prefix as Locale) ? pathname.slice(prefix.length + 1) : pathname;
+  return path.replace(/\/+$/, '') || '/';
+}
+
+export function localeFromUrl(input: string): Locale {
+  const url = new URL(input, SITE_ORIGIN);
+  const query = url.searchParams.get('lang') as Locale;
+  if (SITE_LOCALES.includes(query)) return query;
+  const prefix = url.pathname.split('/')[1] as Locale;
+  return SITE_LOCALES.includes(prefix) ? prefix : 'ko';
 }
 
 export function pageLocales(input: string): Locale[] {
@@ -23,16 +34,21 @@ export function contentLocale(input: string, locale: Locale): Locale {
   return pageLocales(input).includes(locale) ? locale : 'ko';
 }
 
-export function localizedPath(input: string, locale: Locale, explicitLocale = true): string {
+export function localizedPath(input: string, locale: Locale): string {
   const url = new URL(input, SITE_ORIGIN);
-  url.pathname = pagePath(input);
+  const path = pagePath(input);
+  url.pathname = `${locale === 'ko' ? '' : `/${locale}`}${path === '/' ? '/' : `${path}/`}`;
   url.searchParams.delete('lang');
-  if (explicitLocale || locale !== 'ko') url.searchParams.set('lang', locale);
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
 export function canonicalUrl(input: string, locale: Locale): string {
-  return SITE_ORIGIN + localizedPath(pagePath(input), contentLocale(input, locale), false);
+  return SITE_ORIGIN + localizedPath(pagePath(input), contentLocale(input, locale));
+}
+
+export function localizedContent(html: string, locale: Locale): string {
+  return html.replace(/href="(\/(?!\/)[^"]*)"/g, (_, href: string) =>
+    `href="${localizedPath(href.replace(/&amp;/g, '&'), locale).replace(/&/g, '&amp;')}"`);
 }
 
 export function languageAlternates(input: string) {

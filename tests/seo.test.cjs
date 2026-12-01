@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { canonicalUrl, languageAlternates, localizedPath, guideSchemas } = require('../src/lib/seo.ts');
+const { canonicalUrl, languageAlternates, localizedPath, localeFromUrl, pagePath, localizedContent, guideSchemas } = require('../src/lib/seo.ts');
 const { guidesKo } = require('../src/content/guides/ko.ts');
 const { guidesEn } = require('../src/content/guides/en.ts');
 const { guidesJa } = require('../src/content/guides/ja.ts');
@@ -16,8 +16,8 @@ test('Canonicals retain page and actual content language, never calculation or t
       const url = new URL(canonicalUrl(`${path}?v=technical&bd=1997-01-01&lang=ja&utm_source=test#section-1`, locale));
       const actual = path === article && locale.startsWith('zh-') ? 'ko' : locale;
       assert.equal(url.origin, 'https://kodocalc.com');
-      assert.equal(decodeURIComponent(url.pathname), path);
-      assert.equal(url.search, actual === 'ko' ? '' : `?lang=${actual}`);
+      assert.equal(decodeURIComponent(url.pathname), `${actual === 'ko' ? '' : `/${actual}`}${path === '/' ? '/' : `${path}/`}`);
+      assert.equal(url.search, '');
       assert.equal(url.hash, '');
     }
   }
@@ -45,15 +45,32 @@ test('Alternate-language groups contain only real translations of the same topic
   }
 });
 
-test('Language-link URLs preserve shared input, unrelated parameters and fragments and explicitly select Korean', () => {
+test('Language-link URLs preserve shared input and fragments while replacing legacy language queries', () => {
   const input = '/?lang=en&v=technical&bd=1997-01-01&e=masters&w=5to7&utm_source=example#results';
   const korean = new URL(localizedPath(input, 'ko'), 'https://kodocalc.com');
-  assert.equal(korean.searchParams.get('lang'), 'ko');
+  assert.equal(korean.searchParams.has('lang'), false);
   for (const [key, value] of new URL(input, korean).searchParams) {
     if (key !== 'lang') assert.equal(korean.searchParams.get(key), value);
   }
   assert.equal(korean.hash, '#results');
   assert.equal(canonicalUrl(korean.href, 'ko'), 'https://kodocalc.com/');
+});
+
+test('Locale prefixes and old query links normalize without double prefixes or lost page identity', () => {
+  for (const locale of ['ko', 'en', 'ja', 'zh-cn', 'zh-tw']) {
+    const path = localizedPath('/guide/faq/?lang=ja&ref=test#answer', locale);
+    assert.equal(localeFromUrl(path), locale);
+    assert.equal(pagePath(path), '/guide/faq');
+    assert.equal(localizedPath(path, locale), path);
+    assert.equal(new URL(path, 'https://kodocalc.com').search, '?ref=test');
+    assert.equal(localizedPath(path, 'ko'), '/guide/faq/?ref=test#answer');
+  }
+  assert.equal(localeFromUrl('/ja/guide/?lang=en'), 'en');
+  assert.equal(localeFromUrl('/ja/guide/?lang=invalid'), 'ja');
+  assert.equal(localeFromUrl('/guide/'), 'ko');
+  assert.equal(pagePath('/english/guide/'), '/english/guide');
+  const html = '<a href="/">Calculator</a><a href="/guide?ref=a&amp;x=b">Guide</a><a href="https://example.com/">Source</a><a href="#section-1">Section</a>';
+  assert.equal(localizedContent(html, 'ja'), '<a href="/ja/">Calculator</a><a href="/ja/guide/?ref=a&amp;x=b">Guide</a><a href="https://example.com/">Source</a><a href="#section-1">Section</a>');
 });
 
 test('Published examples specify exact ages and their displayed totals agree with the calculator', () => {

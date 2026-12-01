@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
-import { Routes, Route } from "react-router-dom";
+import { Routes, Route, useLocation } from "react-router-dom";
 import { LocalizedLink as Link } from "@/components/LocalizedLink";
-import { applicationSchema } from "@/lib/seo";
+import { applicationSchema, pagePath } from "@/lib/seo";
 import { Header } from "@/components/Header";
 import { PointsForm } from "@/components/PointsForm";
 import { PointsResult } from "@/components/PointsResult";
@@ -46,9 +46,10 @@ const FAQPage = lazyWithRetry(() => import("@/pages/FAQPage").then(m => ({ defau
 
 function App() {
   const { t } = useI18n();
+  const location = useLocation();
   return (
     <Suspense fallback={<div className="min-h-screen bg-background flex items-center justify-center text-muted-foreground">{t('page.loading')}</div>}>
-      <Routes>
+      <Routes location={{ ...location, pathname: pagePath(location.pathname) }}>
         <Route path="/" element={<CalculatorPage />} />
         <Route path="/guide" element={<GuideLayout />}>
           <Route index element={<GuideIndex />} />

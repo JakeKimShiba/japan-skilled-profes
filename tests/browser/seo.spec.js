@@ -84,7 +84,8 @@ test('Crawlable language links keep calculation inputs, score and reload state w
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   const after = new URL(page.url()).searchParams;
   for (const [key, value] of before) if (key !== 'lang') expect(after.get(key), key).toBe(value);
-  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://kodocalc.com/?lang=en');
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://kodocalc.com/en/');
+  expect(new URL(page.url()).pathname).toBe('/en/');
   const card = page.locator('[data-slot="card"]').filter({ hasText: dictionaries.en['result.totalPoints'] }).last();
   await expect(card).toContainText(dictionaries.en['points.value'].replace('{value}', '70'));
   await page.reload();
@@ -93,14 +94,14 @@ test('Crawlable language links keep calculation inputs, score and reload state w
 
 test('Localized internal navigation, schema replacement and back/forward work without stale page identity', async ({ page }) => {
   await page.goto('/?lang=en');
-  await page.locator('a[href="/guide?lang=en"]').click();
+  await page.locator('a[href="/en/guide/"]').click();
   await expect(page).toHaveTitle(`${dictionaries.en['guide.index.title']} | kodocalc.com`);
   await page.getByRole('link').filter({ hasText: guidesByLocale.en[0].title }).first().click();
   await expect(page).toHaveTitle(`${guidesByLocale.en[0].title} | kodocalc.com`);
   await page.locator('a[hreflang="ja"]').click();
   await expect(page).toHaveTitle(`${guidesByLocale.ja[0].title} | kodocalc.com`);
-  await page.locator('a[href="/guide?lang=ja"]').last().click();
-  await page.locator('a[href="/guide/faq?lang=ja"]').click();
+  await page.locator('a[href="/ja/guide/"]').last().click();
+  await page.locator('a[href="/ja/guide/faq/"]').click();
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', seo.canonicalUrl('/guide/faq', 'ja'));
   expect((await schemas(page)).map(item => item['@type'])).toEqual(['FAQPage']);
   await page.goBack();
@@ -114,26 +115,60 @@ test('A Korean link explicitly overrides an English saved preference in a fresh 
   const href = await page.locator('a[hreflang="ko"]').getAttribute('href');
   await page.goto(href);
   await expect(page.locator('html')).toHaveAttribute('lang', 'ko');
-  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://kodocalc.com/guide');
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://kodocalc.com/guide/');
 });
 
-test('Static fallback uses complete shared content and marked schema without a wrong query-language canonical', async ({ request }) => {
+test('Every canonical URL serves translated initial HTML and consistent metadata without JavaScript', async ({ request }) => {
   for (const path of pages) {
-    const response = await request.get(`${path === '/' ? '' : path}/?lang=en`);
-    expect(response.status()).toBe(200);
-    const html = await response.text();
-    expect(html).not.toContain('rel="canonical"');
-    expect(html).not.toContain('undefined');
-    expect(html).toContain('hreflang="en"');
-    const data = [...html.matchAll(/<script type="application\/ld\+json" data-page-jsonld="true">([\s\S]*?)<\/script>/g)].map(match => JSON.parse(match[1]));
-    const guide = guidesByLocale.ko.find(item => path === `/guide/${item.slug}`);
-    if (guide) {
-      expect(data).toEqual(seo.guideSchemas(guide, 'ko', { home: dictionaries.ko['breadcrumb.home'], guide: dictionaries.ko['breadcrumb.guide'] }));
-      for (const section of guide.sections) expect(html).toContain(section.content);
-    } else {
-      expect(data.map(item => item['@type'])).toEqual(path === '/' ? ['WebApplication'] : []);
+    for (const locale of seo.pageLocales(path)) {
+      const dict = dictionaries[locale];
+      const canonical = seo.canonicalUrl(path, locale);
+      const response = await request.get(new URL(canonical).pathname, { maxRedirects: 0 });
+      expect(response.status()).toBe(200);
+      const html = await response.text();
+      expect(html.match(/rel="canonical"/g)).toHaveLength(1);
+      expect(html).toContain(`<link rel="canonical" href="${canonical}"`);
+      expect(html).toContain(`<html lang="${locale}">`);
+      expect(html).toContain(`<meta property="og:url" content="${canonical}"`);
+      expect(html).not.toContain('undefined');
+      expect(html).toContain('hreflang="en"');
+      const data = [...html.matchAll(/<script type="application\/ld\+json" data-page-jsonld="true">([\s\S]*?)<\/script>/g)].map(match => JSON.parse(match[1]));
+      const guide = guidesByLocale[locale]?.find(item => path === `/guide/${item.slug}`);
+      if (guide) {
+        expect(data).toEqual(seo.guideSchemas(guide, locale, { home: dict['breadcrumb.home'], guide: dict['breadcrumb.guide'] }));
+        for (const section of guide.sections) expect(html).toContain(seo.localizedContent(section.content, locale));
+      } else {
+        expect(data.map(item => item['@type'])).toEqual(path === '/' ? ['WebApplication'] : []);
+        if (path === '/guide/faq') expect(html).toContain(dict['faq.q1.question']);
+      }
     }
   }
+});
+
+test('Legacy query links migrate to translated documents without losing inputs or fragments', async ({ page }) => {
+  await page.goto(`/guide/faq/?lang=ja&ref=legacy#answer`);
+  await expect(page).toHaveURL(/\/ja\/guide\/faq\/\?ref=legacy#answer$/);
+  await expect(page).toHaveTitle(`${dictionaries.ja['tabs.faq']} | kodocalc.com`);
+  await page.goto(`/?lang=en&${shared}&bd=1997-01-01#results`);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  expect(new URL(page.url()).pathname).toBe('/en/');
+  expect(new URL(page.url()).searchParams.has('lang')).toBe(false);
+  expect(new URL(page.url()).searchParams.get('bd')).toBe('1997-01-01');
+  expect(new URL(page.url()).hash).toBe('#results');
+  await page.goBack();
+  await expect(page).toHaveTitle(`${dictionaries.ja['tabs.faq']} | kodocalc.com`);
+});
+
+test('Direct Korean and English URLs override a saved preference, including back and forward', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('locale', 'ja'));
+  await page.goto('/en/guide/');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await page.goto('/guide/');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ko');
+  await page.goBack();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await page.goForward();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ko');
 });
 
 test('Built sitemap discovers every supported canonical translation with real content dates, not aliases', async ({ request }) => {
@@ -146,7 +181,7 @@ test('Built sitemap discovers every supported canonical translation with real co
   expect(new Set(expected).size).toBe(expected.length);
   for (const [, location, date] of entries) {
     const url = new URL(location.replaceAll('&amp;', '&'));
-    const locale = url.searchParams.get('lang') ?? 'ko';
+    const locale = seo.localeFromUrl(url.href);
     const guide = guidesByLocale[locale]?.find(item => url.pathname === new URL(seo.canonicalUrl(`/guide/${item.slug}`, locale)).pathname);
     expect(date).toBe(guide?.dateModified ?? seo.SITE_UPDATED);
   }

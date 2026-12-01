@@ -57,6 +57,24 @@ npm run build
 
 The build output will be in the `dist` directory.
 
+### Localized URLs and SEO
+
+Korean pages use `/` and `/guide/`; other languages use `/en/`, `/ja/`,
+`/zh-cn/`, and `/zh-tw/` prefixes. All page URLs end with a slash to match
+GitHub Pages directory serving. The URL determines the language, even when
+the browser has a different saved preference.
+
+The build generates translated HTML, canonical tags, reciprocal `hreflang`
+links, and a sitemap from `src/lib/seo.ts` and the shared content. Guide articles
+are published only in Korean, English, and Japanese; Chinese index pages link
+to the Korean articles rather than advertise unavailable translations.
+
+Existing `?lang=` links remain supported through a client-side replacement
+that preserves calculation inputs, other query parameters, and fragments.
+This is not an HTTP redirect: GitHub Pages cannot route by query string.
+Keep the existing HTTPS and non-www redirects. Search Console may continue
+to list their source URLs as redirected; inspect the final canonical URLs.
+
 ## 🌐 Deployment
 
 For detailed deployment instructions, see the [Deployment Guide](./src/deployment-guide.md).
